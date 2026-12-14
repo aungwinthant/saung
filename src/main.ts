@@ -98,6 +98,8 @@ class SaungApp {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         void this.audio.unlockFromGesture();
+      } else {
+        this.audio.pauseKeepalive();
       }
     });
   }

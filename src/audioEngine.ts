@@ -20,8 +20,35 @@ interface ActiveVoice {
   duration: number;
 }
 
-const SILENT_WAV_DATA_URI =
-  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+/**
+ * Creates a 0.5-second silent PCM WAV Blob URL at runtime so a looping <audio playsinline>
+ * element keeps iOS Safari in the 'playback' audio category (audible even when the iPhone
+ * side mute/ringer switch is enabled) without ending after 0.02ms.
+ */
+function createSilentWavBlobUrl(): string {
+  const sampleRate = 8000;
+  const numSamples = 4000; // 0.5s of silence
+  const buffer = new ArrayBuffer(44 + numSamples);
+  const view = new DataView(buffer);
+  const writeStr = (off: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + numSamples, true);
+  writeStr(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate, true);
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true); // 8-bit unsigned PCM
+  writeStr(36, 'data');
+  view.setUint32(40, numSamples, true);
+  // 128 = zero amplitude in 8-bit unsigned PCM
+  new Uint8Array(buffer, 44).fill(128);
+  return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+}
 
 export class SaungAudioEngine {
   private ctx: AudioContext | null = null;
@@ -31,12 +58,13 @@ export class SaungAudioEngine {
   private globalVibrato = false;
   private mobileUnlocked = false;
   private silentAudioEl: HTMLAudioElement | null = null;
+  private silentWavUrl: string | null = null;
 
   /**
    * Unlocks Web Audio on iOS Safari, Android Chrome, and in-app browsers.
-   * Sets navigator.audioSession.type = 'playback' (iOS 17+) and plays a 1-sample
-   * silent HTMLAudioElement (iOS 14-16) so the harp is audible even when the iPhone
-   * hardware mute/ringer switch is on silent.
+   * Sets navigator.audioSession.type = 'playback' (iOS 17+) and runs a silent
+   * looping <audio playsinline> keepalive (iOS 14-16 & webviews) so the harp is
+   * audible even when the iPhone hardware mute/ringer switch is on silent.
    */
   public unlockFromGesture(): Promise<boolean> {
     // 1. iOS 17+ Safari Audio Session API -> bypasses hardware silent switch
@@ -49,15 +77,18 @@ export class SaungAudioEngine {
       // Ignore on browsers without audioSession
     }
 
-    // 2. Play 1-sample silent <audio playsinline> once for older iOS / in-app webviews
-    if (!this.mobileUnlocked) {
+    // 2. Keep a silent <audio loop playsinline> playing while tab is visible (iOS mute-switch bypass)
+    if (!this.mobileUnlocked || (this.silentAudioEl && this.silentAudioEl.paused)) {
       try {
         if (!this.silentAudioEl) {
+          this.silentWavUrl = createSilentWavBlobUrl();
           const el = document.createElement('audio');
           el.setAttribute('playsinline', '');
           el.setAttribute('webkit-playsinline', '');
+          el.loop = true;
           el.preload = 'auto';
-          el.src = SILENT_WAV_DATA_URI;
+          el.volume = 0.01;
+          el.src = this.silentWavUrl;
           this.silentAudioEl = el;
         }
         const playPromise = this.silentAudioEl.play();
@@ -67,7 +98,7 @@ export class SaungAudioEngine {
               this.mobileUnlocked = true;
             })
             .catch(() => {
-              // Will retry on next gesture
+              // Will retry on next gesture (e.g. touchend / click)
             });
         } else {
           this.mobileUnlocked = true;
@@ -113,6 +144,14 @@ export class SaungAudioEngine {
     }
 
     return Promise.resolve(true);
+  }
+
+  public pauseKeepalive(): void {
+    try {
+      this.silentAudioEl?.pause();
+    } catch {
+      // Ignore
+    }
   }
 
   public ensureStarted(): boolean {
@@ -474,15 +513,19 @@ export class SaungAudioEngine {
 
     const source = ctx.createBufferSource();
     source.buffer = stringBuffer;
-    source.detune.setValueAtTime(this.globalBendCents, now);
+    if (source.detune) {
+      source.detune.setValueAtTime(this.globalBendCents, now);
+    }
 
-    // Expressive finger vibrato LFO routed directly to BufferSource.detune
+    // Expressive finger vibrato LFO routed to BufferSource.detune (guarded for older WebKit)
     const lfo = ctx.createOscillator();
     lfo.frequency.value = 5.2;
     const lfoGain = ctx.createGain();
     lfoGain.gain.value = this.globalVibrato ? 26 : 0;
     lfo.connect(lfoGain);
-    lfoGain.connect(source.detune);
+    if (source.detune) {
+      lfoGain.connect(source.detune);
+    }
 
     const envGain = ctx.createGain();
     envGain.gain.setValueAtTime(1.0, now);
@@ -531,8 +574,10 @@ export class SaungAudioEngine {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     for (const voice of this.voices.values()) {
-      voice.source.detune.cancelScheduledValues(now);
-      voice.source.detune.setTargetAtTime(cents, now, 0.042);
+      if (voice.source.detune) {
+        voice.source.detune.cancelScheduledValues(now);
+        voice.source.detune.setTargetAtTime(cents, now, 0.042);
+      }
     }
   }
 
