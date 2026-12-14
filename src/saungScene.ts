@@ -1250,7 +1250,7 @@ export class SaungScene {
       s.material.emissiveIntensity = spec.isTonic ? 0.16 : 0.06;
 
       if (retunedIndices.includes(i)) {
-        s.tasselVel += (Math.random() > 0.5 ? 1 : -1) * 2.6;
+        s.tasselVel += (Math.random() > 0.5 ? 1 : -1) * 0.42;
         s.amplitude = Math.max(s.amplitude, 0.024);
       }
     }
@@ -1268,7 +1268,10 @@ export class SaungScene {
     const bassScale = 1.0 - (params.stringIndex / 16) * 0.42;
     s.amplitude = 0.068 * bassScale;
     s.phase = 0;
-    s.tasselVel += (params.finger === 'Thumb' ? 1 : -1) * (1.8 + bassScale * 1.4);
+    s.tasselVel = Math.max(
+      -0.65,
+      Math.min(0.65, s.tasselVel + (params.finger === 'Thumb' ? 1 : -1) * (0.18 + bassScale * 0.14))
+    );
 
     if (params.stopSemitones > 0 || params.isBend) {
       s.stopRatio = params.stopSemitones >= 2 ? 0.72 : 0.8;
@@ -1434,14 +1437,14 @@ export class SaungScene {
     for (const s of this.strings) {
       const radius = s.geometry.userData.radius as number;
 
-      // Gentle pendulum sway on cascading crimson cords & filigree bells
-      const spring = -11.0 * s.tasselAngle;
-      const damp = -2.6 * s.tasselVel;
-      const ambientBreeze = Math.sin(elapsed * 1.05 + s.index * 0.45) * 0.08;
+      // Subtle, restrained pendulum sway on cascading crimson cords & filigree bells
+      const spring = -10.5 * s.tasselAngle;
+      const damp = -5.4 * s.tasselVel;
+      const ambientBreeze = Math.sin(elapsed * 0.95 + s.index * 0.45) * 0.018;
       s.tasselVel += (spring + damp + ambientBreeze) * dt;
-      s.tasselAngle += s.tasselVel * dt;
-      s.tasselGroup.rotation.z = s.tasselBaseTilt + s.tasselAngle * 0.45;
-      s.tasselGroup.rotation.x = Math.sin(elapsed * 0.85 + s.index) * 0.018;
+      s.tasselAngle = Math.max(-0.08, Math.min(0.08, s.tasselAngle + s.tasselVel * dt));
+      s.tasselGroup.rotation.z = s.tasselBaseTilt + s.tasselAngle * 0.28;
+      s.tasselGroup.rotation.x = Math.sin(elapsed * 0.8 + s.index) * 0.007;
 
       let effectiveBend = s.bendAmount;
       if (this.globalVibratoActive && s.amplitude > 0.005) {

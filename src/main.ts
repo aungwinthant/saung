@@ -72,9 +72,34 @@ class SaungApp {
 
     this.buildStringMonitorBars();
     this.renderKeyboardDeck();
+    this.bindMobileAudioUnlock();
     this.bindControls();
     this.bindKeyboardEvents();
     this.startMeterLoop();
+  }
+
+  /**
+   * Ensures Web Audio and iOS playback audio session unlock reliably on the very
+   * first touch/click/key gesture (including after returning from background/lockscreen).
+   */
+  private bindMobileAudioUnlock(): void {
+    const unlock = () => {
+      void this.audio.unlockFromGesture().then((running) => {
+        if (running) {
+          this.dismissAudioBanner();
+        }
+      });
+    };
+    window.addEventListener('touchstart', unlock, { capture: true, passive: true });
+    window.addEventListener('touchend', unlock, { capture: true, passive: true });
+    window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+    window.addEventListener('click', unlock, { capture: true, passive: true });
+    window.addEventListener('keydown', unlock, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        void this.audio.unlockFromGesture();
+      }
+    });
   }
 
   private getCurrentMode() {
@@ -234,8 +259,7 @@ class SaungApp {
           </div>
         `;
 
-        btn.addEventListener('pointerdown', (e) => {
-          e.preventDefault();
+        btn.addEventListener('pointerdown', () => {
           this.pluckString(k.stringIndex);
         });
 
@@ -703,7 +727,7 @@ class SaungApp {
 
   private playDemoPhrase(): void {
     this.stopDemo();
-    this.audio.ensureStarted();
+    const unlockPromise = this.audio.unlockFromGesture();
     this.dismissAudioBanner();
 
     const song = DEMO_SONGS[this.selectedDemoId];
@@ -717,36 +741,45 @@ class SaungApp {
     this.demoCaptionText.textContent = `${song.titleMm} · ${song.composerMm}`;
     this.demoCaptionEl.classList.remove('hidden');
 
-    let accMs = 0;
-    for (const step of song.steps) {
-      accMs += step.delayMs;
-      const t = window.setTimeout(() => {
-        if (step.caption) {
-          this.demoCaptionText.textContent = step.caption;
-        }
-        // Optional open bass thumb resonance (never affected by melody's Ateik stop)
-        if (step.bassString !== undefined) {
-          this.pluckString(step.bassString, {
-            stopSemitones: 0,
-            velocity: 0.56,
-          });
-        }
-        for (const strIdx of step.strings) {
-          this.pluckString(strIdx, {
-            stopSemitones: step.stopSemitones ?? 0,
-            bend: step.bend ?? false,
-            vibrato: step.vibrato ?? false,
-            velocity: step.velocity ?? 0.85,
-          });
-        }
-      }, accMs);
-      this.demoTimers.push(t);
-    }
+    const scheduleAll = () => {
+      if (!this.isDemoPlaying) return;
+      let accMs = 0;
+      for (const step of song.steps) {
+        accMs += step.delayMs;
+        const t = window.setTimeout(() => {
+          if (step.caption) {
+            this.demoCaptionText.textContent = step.caption;
+          }
+          // Optional open bass thumb resonance (never affected by melody's Ateik stop)
+          if (step.bassString !== undefined) {
+            this.pluckString(step.bassString, {
+              stopSemitones: 0,
+              velocity: 0.56,
+            });
+          }
+          for (const strIdx of step.strings) {
+            this.pluckString(strIdx, {
+              stopSemitones: step.stopSemitones ?? 0,
+              bend: step.bend ?? false,
+              vibrato: step.vibrato ?? false,
+              velocity: step.velocity ?? 0.85,
+            });
+          }
+        }, accMs);
+        this.demoTimers.push(t);
+      }
 
-    const endTimer = window.setTimeout(() => {
-      this.stopDemo();
-    }, accMs + 1800);
-    this.demoTimers.push(endTimer);
+      const endTimer = window.setTimeout(() => {
+        this.stopDemo();
+      }, accMs + 1800);
+      this.demoTimers.push(endTimer);
+    };
+
+    if (this.audio.isRunning()) {
+      scheduleAll();
+    } else {
+      void unlockPromise.then(() => scheduleAll());
+    }
   }
 
   private stopDemo(damp = false): void {

@@ -20,26 +20,104 @@ interface ActiveVoice {
   duration: number;
 }
 
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
 export class SaungAudioEngine {
   private ctx: AudioContext | null = null;
   private bodyInput: GainNode | null = null;
   private voices: Map<number, ActiveVoice> = new Map();
   private globalBendCents = 0;
   private globalVibrato = false;
+  private mobileUnlocked = false;
+  private silentAudioEl: HTMLAudioElement | null = null;
 
-  public ensureStarted(): boolean {
+  /**
+   * Unlocks Web Audio on iOS Safari, Android Chrome, and in-app browsers.
+   * Sets navigator.audioSession.type = 'playback' (iOS 17+) and plays a 1-sample
+   * silent HTMLAudioElement (iOS 14-16) so the harp is audible even when the iPhone
+   * hardware mute/ringer switch is on silent.
+   */
+  public unlockFromGesture(): Promise<boolean> {
+    // 1. iOS 17+ Safari Audio Session API -> bypasses hardware silent switch
+    try {
+      const nav = navigator as unknown as { audioSession?: { type: string } };
+      if (nav.audioSession && nav.audioSession.type !== 'playback') {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // Ignore on browsers without audioSession
+    }
+
+    // 2. Play 1-sample silent <audio playsinline> once for older iOS / in-app webviews
+    if (!this.mobileUnlocked) {
+      try {
+        if (!this.silentAudioEl) {
+          const el = document.createElement('audio');
+          el.setAttribute('playsinline', '');
+          el.setAttribute('webkit-playsinline', '');
+          el.preload = 'auto';
+          el.src = SILENT_WAV_DATA_URI;
+          this.silentAudioEl = el;
+        }
+        const playPromise = this.silentAudioEl.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise
+            .then(() => {
+              this.mobileUnlocked = true;
+            })
+            .catch(() => {
+              // Will retry on next gesture
+            });
+        } else {
+          this.mobileUnlocked = true;
+        }
+      } catch {
+        // Ignore
+      }
+    }
+
+    // 3. Create AudioContext if needed
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return false;
+      if (!AudioCtx) return Promise.resolve(false);
       this.ctx = new AudioCtx();
       this.setupResonatorGraph(this.ctx);
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+
+    // 4. Resume if 'suspended' OR iOS-specific 'interrupted' state
+    const ctx = this.ctx;
+    const kickSilentWebAudio = () => {
+      try {
+        const silentBuf = ctx.createBuffer(1, 1, ctx.sampleRate);
+        const src = ctx.createBufferSource();
+        src.buffer = silentBuf;
+        src.connect(ctx.destination);
+        src.start(0);
+      } catch {
+        // Ignore
+      }
+    };
+
+    if ((ctx.state as string) !== 'running') {
+      kickSilentWebAudio();
+      return ctx
+        .resume()
+        .then(() => {
+          kickSilentWebAudio();
+          return ctx.state === 'running';
+        })
+        .catch(() => ctx.state === 'running');
     }
-    return this.ctx.state === 'running';
+
+    return Promise.resolve(true);
+  }
+
+  public ensureStarted(): boolean {
+    void this.unlockFromGesture();
+    return this.ctx !== null && this.ctx.state === 'running';
   }
 
   public isRunning(): boolean {
@@ -346,7 +424,31 @@ export class SaungAudioEngine {
     finger: 'Thumb' | 'Index';
     velocity?: number;
   }): void {
-    this.ensureStarted();
+    const unlockPromise = this.unlockFromGesture();
+    if (!this.ctx || !this.bodyInput) return;
+
+    // On mobile first tap, wait for AudioContext.resume() before starting the voice
+    // so the very first plucked note is never silently dropped!
+    if ((this.ctx.state as string) !== 'running') {
+      void unlockPromise.then(() => {
+        if (this.ctx && this.bodyInput && this.ctx.state === 'running') {
+          this.schedulePluckVoice(params);
+        }
+      });
+      return;
+    }
+
+    this.schedulePluckVoice(params);
+  }
+
+  private schedulePluckVoice(params: {
+    stringIndex: number;
+    frequency: number;
+    isStopped: boolean;
+    isDamped: boolean;
+    finger: 'Thumb' | 'Index';
+    velocity?: number;
+  }): void {
     if (!this.ctx || !this.bodyInput) return;
 
     const ctx = this.ctx;
@@ -385,13 +487,17 @@ export class SaungAudioEngine {
     const envGain = ctx.createGain();
     envGain.gain.setValueAtTime(1.0, now);
 
-    // Subtle stereo image matching the physical strings across the arched neck (bass left -> treble right)
-    const panner = ctx.createStereoPanner();
-    panner.pan.value = -0.38 + (stringIndex / 15) * 0.76;
+    // Safe stereo panner (falls back cleanly on older iOS / in-app webviews)
+    let outNode: AudioNode = envGain;
+    if (typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = -0.38 + (stringIndex / 15) * 0.76;
+      envGain.connect(panner);
+      outNode = panner;
+    }
 
     source.connect(envGain);
-    envGain.connect(panner);
-    panner.connect(this.bodyInput);
+    outNode.connect(this.bodyInput);
 
     const duration = stringBuffer.duration;
     lfo.start(now);
