@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#8b1c17" />
+      <stop offset="100%" stop-color="#3c0a08" />
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffe599" />
+      <stop offset="100%" stop-color="#c9932e" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)" stroke="#e6b64c" stroke-width="2.5" />
+  <!-- Stylized Saung-gauk silhouette -->
+  <path d="M14 45 C22 50, 38 50, 46 42 C52 35, 53 20, 44 13 C38 9, 30 12, 27 17" fill="none" stroke="url(#gold)" stroke-width="4" stroke-linecap="round" />
+  <path d="M12 43 Q29 49 45 41 Q31 53 12 43 Z" fill="url(#gold)" />
+  <!-- Diagonal silk strings -->
+  <g stroke="#ffe7a8" stroke-width="1.2" opacity="0.9">
+    <line x1="18" y1="44" x2="47" y2="27" />
+    <line x1="23" y1="45" x2="47" y2="31" />
+    <line x1="28" y1="45" x2="46" y2="35" />
+    <line x1="34" y1="45" x2="45" y2="38" />
+  </g>
+</svg>
