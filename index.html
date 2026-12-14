@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Saung-Gauk — Interactive 3D Burmese Arched Harp</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Serif+Myanmar:wght@500;600;700&family=Padauk:wght@400;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <!-- Top Navigation & Mode Controls -->
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-emblem mm-serif" aria-hidden="true">စောင်း</div>
+          <div class="brand-text">
+            <h1><span class="mm-serif brand-mm">စောင်းကောက်</span> <span class="brand-sep">·</span> Saung-Gauk</h1>
+            <p class="subtitle"><span class="mm-sans">မြန်မာ့ရိုးရာ ၁၆-ကြိုး စောင်းကောက်</span> · 16-String Burmese Arched Harp</p>
+          </div>
+        </div>
+
+        <div class="controls-bar">
+          <div class="control-group" title="Traditional Burmese Classical Modes (Than)">
+            <span class="control-label">သံစဉ် · Mode (Than)</span>
+            <div class="segmented" id="mode-selector" role="radiogroup" aria-label="Saung Tuning Mode">
+              <button data-mode="hnyin-lon" class="active" title="Primary mode (C pentatonic) [Key 1]">
+                <span class="key-hint">1</span> <span class="mm-sans">ညှင်းလုံး</span> <span class="mode-en">Hnyin-lon</span>
+              </button>
+              <button data-mode="auk-pyan" title="Auk-pyan mode (F pentatonic) [Key 2]">
+                <span class="key-hint">2</span> <span class="mm-sans">အောက်ပြန်</span> <span class="mode-en">Auk-pyan</span>
+              </button>
+              <button data-mode="pale" title="Pale mode (B♭ pentatonic) [Key 3]">
+                <span class="key-hint">3</span> <span class="mm-sans">ပုလဲ</span> <span class="mode-en">Pale</span>
+              </button>
+              <button data-mode="myin-zaing" title="Myin-zaing mode (E/G modal) [Key 4]">
+                <span class="key-hint">4</span> <span class="mm-sans">မြင်စိုင်း</span> <span class="mode-en">Myin-zaing</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="control-group" title="Traditional Burmese neutral intervals vs Western 12-TET">
+            <span class="control-label">အသံညှိ · Intonation</span>
+            <div class="segmented" id="intonation-selector">
+              <button data-intonation="burmese" class="active"><span class="mm-sans">မြန်မာသံ</span></button>
+              <button data-intonation="western">12-TET</button>
+            </div>
+          </div>
+
+          <div class="control-group control-keymap" title="Keyboard layout">
+            <span class="control-label">ကီးဘုတ် · Keymap</span>
+            <div class="segmented" id="keymap-selector">
+              <button data-keymap="two-hand" class="active">Two-Hand</button>
+              <button data-keymap="linear">Linear 1–16</button>
+            </div>
+          </div>
+
+          <div class="control-group control-demo">
+            <span class="control-label">စောင်းတီးလုံး · Demo Song</span>
+            <div class="demo-controls">
+              <select id="demo-select" class="demo-select mm-sans" aria-label="Select Demo Song">
+                <option value="myanma-seik-yin" selected>မြန်မာ့စိတ်ရင်း မြန်မာ့ရှုခင်း</option>
+                <option value="kyo-phrase">ကြိုးသီချင်း · Kyo Phrase</option>
+              </select>
+              <button id="demo-btn" class="action-btn" title="Play selected demo song">
+                ▶ <span class="mm-sans">ဖွင့်ရန်</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Stage: 3D Saung Canvas + Live Playing HUD -->
+      <main class="stage">
+        <div id="canvas-wrap" class="canvas-wrap">
+          <!-- Three.js canvas mounts here -->
+          <div class="camera-bar">
+            <button data-cam="player" class="cam-btn active">Player View</button>
+            <button data-cam="profile" class="cam-btn">Profile</button>
+            <button data-cam="strings" class="cam-btn">Strings Close-up</button>
+            <button data-cam="tassels" class="cam-btn">Neck &amp; Tassels</button>
+          </div>
+
+          <!-- Floating Audio Unlock Banner if suspended -->
+          <div id="audio-banner" class="audio-banner">
+            <span class="mm-sans">ကီးဘုတ်နှိပ်၍ သို့မဟုတ် ကြိုးကိုနှိပ်၍ တီးခတ်ပါ</span> · Press any key or click a string
+          </div>
+
+          <!-- Live Demo Lyric / Section Caption Overlay -->
+          <div id="demo-caption" class="demo-caption hidden" aria-live="polite">
+            <span class="demo-caption-badge">♪</span>
+            <span id="demo-caption-text" class="mm-serif"></span>
+          </div>
+
+          <!-- Live Technique & Note HUD overlaid cleanly on top-left of 3D stage -->
+          <aside class="playing-hud" aria-live="polite">
+            <div class="hud-header">
+              <span class="hud-dot" id="hud-dot"></span>
+              <span class="hud-title"><span class="mm-sans">စောင်းတီးခတ်ပုံ</span> · HOW THE SAUNG IS PLAYING</span>
+            </div>
+
+            <div class="now-playing-card">
+              <div class="note-hero">
+                <div class="note-primary" id="hud-note">—</div>
+                <div class="note-meta">
+                  <div class="note-burmese mm-serif" id="hud-burmese">တီးခတ်ရန် အသင့်ဖြစ်ပါပြီ</div>
+                  <div class="note-freq" id="hud-freq">၁၆-ကြိုး စောင်းကောက် · G2 – G5</div>
+                </div>
+              </div>
+
+              <div class="technique-grid">
+                <div class="tech-box" id="hud-right-hand">
+                  <div class="tech-label"><span class="mm-sans">ညာလက်</span> · Pluck</div>
+                  <div class="tech-value mm-sans" id="hud-right-val">အသင့်</div>
+                  <div class="tech-sub" id="hud-right-sub">လက်မ / လက်ညှိုး ခတ်ခြင်း</div>
+                </div>
+                <div class="tech-box" id="hud-left-hand">
+                  <div class="tech-label"><span class="mm-sans">ဘယ်လက်</span> · Stop/Bend</div>
+                  <div class="tech-value mm-sans" id="hud-left-val">လွတ်ကြိုး · Open</div>
+                  <div class="tech-sub" id="hud-left-sub">A (+၁) · S (+၂) · D (အသံဆွဲ)</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Live 16-String Resonance & Stopping Meter -->
+            <div class="string-monitor">
+              <div class="monitor-header">
+                <span><span class="mm-sans">၁၆-ကြိုး တုန်ခါမှု</span> (၁၆ → ၁)</span>
+                <span id="hud-active-count">0 ringing</span>
+              </div>
+              <div class="string-bars" id="string-bars"></div>
+            </div>
+
+            <!-- Live Note Trail / Notation Ribbon -->
+            <div class="note-trail-wrap">
+              <div class="monitor-header">
+                <span><span class="mm-sans">တီးခတ်ခဲ့သောအသံများ</span></span>
+                <span id="hud-mode-desc">ညှင်းလုံး · Tonic C</span>
+              </div>
+              <div class="note-trail" id="note-trail">
+                <span class="trail-placeholder mm-sans">ကြိုးခတ်၍ သို့မဟုတ် ကြိုးသီချင်း နှိပ်၍ နားဆင်ပါ…</span>
+              </div>
+            </div>
+          </aside>
+        </div>
+
+        <!-- Bottom Interactive Keyboard Deck (tylerwhughes.com/accordion style) -->
+        <section class="keyboard-deck" aria-label="Interactive Keyboard Mapping">
+          <div class="deck-header">
+            <div class="deck-legend">
+              <span class="legend-item"><i class="swatch swatch-lh"></i> Left Hand: Stop / Bend / Damp</span>
+              <span class="legend-item"><i class="swatch swatch-bass"></i> Bass Strings (16–12)</span>
+              <span class="legend-item"><i class="swatch swatch-mid"></i> Middle Strings (11–7)</span>
+              <span class="legend-item"><i class="swatch swatch-high"></i> Treble Strings (6–1)</span>
+              <span class="legend-item"><i class="swatch swatch-tonic"></i> Tonic String</span>
+            </div>
+            <div class="deck-tip" id="deck-tip">
+              Tip: Hold <strong>A</strong> (+1 semitone) or <strong>S</strong> (+2) while plucking to play stopped notes like F &amp; B!
+            </div>
+          </div>
+
+          <div class="keyboard-layout" id="keyboard-layout">
+            <!-- Dynamically rendered physical keyboard map synced to active keymap & mode -->
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
